@@ -1,0 +1,533 @@
+"""Réveil A20e : alarme calée sur Pronote, briefing vocal et bouton météo.
+
+Tourne dans Termux (avec Termux:API). Lancer : python reveil.py
+Page des boutons : http://localhost:8080 sur le téléphone.
+"""
+
+import json
+import math
+import struct
+import subprocess
+import threading
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+import uuid as uuidlib
+import wave
+from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+DOSSIER = Path(__file__).resolve().parent
+FICHIER_CONFIG = DOSSIER / "config.json"
+FICHIER_IDENTIFIANTS = DOSSIER / "identifiants.json"  # jeton Pronote, jamais le mot de passe
+FICHIER_SON = DOSSIER / "alarme.wav"
+DUREE_SON = 4.0  # secondes
+DUREE_MAX_ALARME = 30 * 60  # l'alarme s'arrête seule après 30 min
+
+CONFIG = json.loads(FICHIER_CONFIG.read_text(encoding="utf-8"))
+
+
+def journal(*morceaux):
+    print(datetime.now().strftime("%H:%M:%S"), *morceaux, flush=True)
+
+
+# ---------- Commandes du téléphone (Termux:API) ----------
+
+def termux(*args, attendre=True):
+    """Lance une commande Termux:API. Sur PC (tests), affiche juste la commande."""
+    try:
+        if attendre:
+            subprocess.run(args, timeout=120, check=False)
+        else:
+            subprocess.Popen(args)
+    except FileNotFoundError:
+        journal("[simulation]", " ".join(args))
+
+
+def dire(texte):
+    journal("DIT :", texte)
+    termux("termux-tts-speak", "-l", "fr", "-r", "0.95", texte)
+
+
+def notifier(titre, texte, ident="info", boutons=()):
+    args = ["termux-notification", "--id", ident, "--title", titre, "--content", texte,
+            "--priority", "max"]
+    for i, (nom, chemin) in enumerate(boutons, start=1):
+        commande = f"curl -s -X POST http://localhost:{CONFIG['port']}{chemin}"
+        args += [f"--button{i}", nom, f"--button{i}-action", commande]
+    if ident == "alarme":
+        args += ["--ongoing"]
+    termux(*args)
+
+
+def creer_son():
+    """Bips montants, sans rien télécharger."""
+    if FICHIER_SON.exists():
+        return
+    taux = 22050
+    echantillons = []
+    for n in range(int(DUREE_SON * taux)):
+        t = n / taux
+        bip = (t % 0.5) < 0.3
+        freq = 880 + 440 * (t / DUREE_SON)
+        valeur = 0.8 * math.sin(2 * math.pi * freq * t) if bip else 0.0
+        echantillons.append(struct.pack("<h", int(valeur * 32767)))
+    with wave.open(str(FICHIER_SON), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(taux)
+        f.writeframes(b"".join(echantillons))
+
+
+# ---------- Alarme ----------
+
+class Alarme:
+    def __init__(self):
+        self.arret = threading.Event()
+        self.en_cours = False
+
+    def sonner(self):
+        if self.en_cours:
+            return
+        self.en_cours = True
+        self.arret.clear()
+        threading.Thread(target=self._boucle, daemon=True).start()
+
+    def _boucle(self):
+        journal("ALARME")
+        termux("termux-volume", "music", str(CONFIG["volume"]))
+        notifier("Debout !", "Lève-toi pour couper l'alarme.", "alarme",
+                 [("Je suis levé", "/stop")])
+        debut = time.time()
+        while not self.arret.is_set() and time.time() - debut < DUREE_MAX_ALARME:
+            termux("termux-media-player", "play", str(FICHIER_SON))
+            self.arret.wait(DUREE_SON + 0.3)
+        termux("termux-media-player", "stop")
+        termux("termux-notification-remove", "alarme")
+        self.en_cours = False
+
+    def couper(self):
+        if not self.en_cours:
+            return False
+        self.arret.set()
+        return True
+
+
+ALARME = Alarme()
+
+
+# ---------- Pronote ----------
+
+VERROU_PRONOTE = threading.Lock()
+_client = None
+
+
+def _sauver_identifiants(client):
+    FICHIER_IDENTIFIANTS.write_text(json.dumps(client.export_credentials()), encoding="utf-8")
+
+
+def connexion_qr(contenu_qr, pin):
+    """Première connexion : contenu du QR code Pronote + code à 4 chiffres choisi sur le PC."""
+    import pronotepy
+    global _client
+    qr = json.loads(contenu_qr)
+    with VERROU_PRONOTE:
+        client = pronotepy.Client.qrcode_login(qr, pin, str(uuidlib.uuid4()))
+        _sauver_identifiants(client)
+        _client = client
+    journal("Connecté à Pronote :", client.info.name)
+    return client.info.name
+
+
+def client_pronote():
+    """Client connecté (se reconnecte avec le jeton si besoin). Appeler sous VERROU_PRONOTE."""
+    import pronotepy
+    global _client
+    if _client is not None:
+        try:
+            if _client.session_check():
+                _sauver_identifiants(_client)
+        except Exception:
+            _client = None
+    if _client is None:
+        if not FICHIER_IDENTIFIANTS.exists():
+            raise RuntimeError("Pronote pas encore connecté")
+        identifiants = json.loads(FICHIER_IDENTIFIANTS.read_text(encoding="utf-8"))
+        _client = pronotepy.Client.token_login(**identifiants)
+        # Le jeton change à chaque connexion : on garde le nouveau tout de suite.
+        _sauver_identifiants(_client)
+    return _client
+
+
+def cours_du_jour(jour):
+    with VERROU_PRONOTE:
+        cours = client_pronote().lessons(jour)
+    return sorted(cours, key=lambda c: c.start)
+
+
+def devoirs_du_jour(jour):
+    with VERROU_PRONOTE:
+        return client_pronote().homework(jour, jour)
+
+
+# ---------- Analyse ----------
+
+def sans_accents(texte):
+    texte = unicodedata.normalize("NFD", texte or "")
+    return "".join(c for c in texte if unicodedata.category(c) != "Mn").lower()
+
+
+def matiere(cours):
+    return cours.subject.name.capitalize() if cours.subject else "un cours"
+
+
+def est_annule(cours):
+    statut = sans_accents(cours.status)
+    return cours.canceled or "absent" in statut or "annul" in statut
+
+
+def cours_reels(cours):
+    return [c for c in cours if not est_annule(c)]
+
+
+def heure_parlee(moment):
+    if moment.minute == 0:
+        return f"{moment.hour} heures"
+    return f"{moment.hour} heures {moment.minute:02d}"
+
+
+def contient(texte, mots):
+    texte = sans_accents(texte)
+    return any(sans_accents(m) in texte for m in mots)
+
+
+def texte_briefing(cours, devoirs):
+    reels = cours_reels(cours)
+    if not reels:
+        return "Bonjour ! Pas cours aujourd'hui, rendors-toi si tu veux."
+
+    phrases = [f"Bonjour ! Tu commences à {heure_parlee(reels[0].start)} avec {matiere(reels[0])}."]
+
+    annules = [c for c in cours if est_annule(c)]
+    if annules:
+        liste = ", ".join(f"{matiere(c)} à {heure_parlee(c.start)}" for c in annules)
+        phrases.append(f"Attention, cours annulé ou prof absent : {liste}.")
+    else:
+        phrases.append("Aucun prof absent.")
+
+    textes_devoirs = " ".join(d.description or "" for d in devoirs)
+    if contient(textes_devoirs, CONFIG["mots_blouse"]):
+        phrases.append("Prends ta blouse.")
+    if contient(textes_devoirs, CONFIG["mots_ordi"]):
+        phrases.append("Prends ton ordi.")
+
+    noms = [sans_accents(matiere(c)) for c in reels]
+    cahiers = []
+    if any("physique" in n for n in noms):
+        cahiers.append("le cahier de physique")
+    if any("math" in n for n in noms):
+        cahiers.append("le cahier de maths")
+    if cahiers:
+        phrases.append("Prends " + " et ".join(cahiers) + ", et ton trieur.")
+    else:
+        phrases.append("Juste le trieur.")
+    return " ".join(phrases)
+
+
+def briefing():
+    jour = date.today()
+    try:
+        texte = texte_briefing(cours_du_jour(jour), devoirs_du_jour(jour))
+    except Exception as erreur:
+        journal("Erreur briefing :", erreur)
+        texte = "Bonjour ! Je n'arrive pas à lire Pronote ce matin, vérifie sur ton téléphone."
+    dire(texte)
+    return texte
+
+
+# ---------- Météo (Open-Meteo, gratuit, sans compte) ----------
+
+CODES_METEO = {
+    0: "grand soleil", 1: "plutôt beau", 2: "quelques nuages", 3: "couvert",
+    45: "du brouillard", 48: "du brouillard givrant",
+    51: "de la bruine", 53: "de la bruine", 55: "de la bruine forte",
+    61: "de la pluie faible", 63: "de la pluie", 65: "de la forte pluie",
+    66: "de la pluie verglaçante", 67: "de la pluie verglaçante",
+    71: "un peu de neige", 73: "de la neige", 75: "beaucoup de neige", 77: "des grains de neige",
+    80: "des averses", 81: "des averses", 82: "de violentes averses",
+    85: "des averses de neige", 86: "de fortes averses de neige",
+    95: "de l'orage", 96: "de l'orage avec grêle", 99: "de l'orage avec grêle",
+}
+_position = None
+
+
+def lire_json(url):
+    with urllib.request.urlopen(url, timeout=15) as reponse:
+        return json.load(reponse)
+
+
+def position():
+    global _position
+    if _position is None:
+        if not CONFIG["ville"]:
+            raise RuntimeError("ville non réglée dans config.json")
+        url = ("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name="
+               + urllib.parse.quote(CONFIG["ville"]))
+        lieu = lire_json(url)["results"][0]
+        _position = (lieu["latitude"], lieu["longitude"])
+    return _position
+
+
+def texte_meteo(donnees):
+    jour = donnees["daily"]
+    code = jour["weather_code"][0]
+    tmin, tmax = round(jour["temperature_2m_min"][0]), round(jour["temperature_2m_max"][0])
+    pluie = jour["precipitation_probability_max"][0] or 0
+    neige = jour["snowfall_sum"][0] or 0
+    phrases = [f"Aujourd'hui, {CODES_METEO.get(code, 'temps variable')}, de {tmin} à {tmax} degrés."]
+    if neige > 0:
+        phrases.append(f"Il va neiger, environ {round(neige)} centimètres.")
+    if pluie >= 50:
+        phrases.append(f"{pluie} % de risque de pluie, prends un parapluie.")
+    elif pluie >= 20:
+        phrases.append(f"Petit risque de pluie, {pluie} %.")
+    elif code < 51 or code in (71, 73, 75, 77, 85, 86):
+        phrases.append("Pas de pluie prévue.")
+    if tmin <= 0:
+        phrases.append("Il gèle, couvre-toi bien.")
+    return " ".join(phrases)
+
+
+def meteo():
+    try:
+        lat, lon = position()
+        url = ("https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=1"
+               f"&latitude={lat}&longitude={lon}&daily=weather_code,temperature_2m_min,"
+               "temperature_2m_max,precipitation_probability_max,snowfall_sum")
+        texte = texte_meteo(lire_json(url))
+    except Exception as erreur:
+        journal("Erreur météo :", erreur)
+        texte = "Je n'arrive pas à avoir la météo."
+    dire(texte)
+    return texte
+
+
+# ---------- Planification ----------
+
+ETAT = {"prochaine_alarme": None, "derniere_alarme": None, "annules_vus": set(), "erreur": ""}
+
+
+def heure(texte):
+    h, m = texte.split(":")
+    return int(h), int(m)
+
+
+def heure_alarme(debut_cours):
+    """Table « horaires ». Le début du cours est arrondi à l'heure la plus proche,
+    la demi-heure pile vers le bas : 9 h 05 -> 9 h, 9 h 30 -> 9 h, 9 h 50 -> 10 h.
+    Puis on prend la ligne la plus tardive qui ne dépasse pas cette heure.
+    Avant la 1re ligne : avance fixe."""
+    arrondi = debut_cours.hour + (1 if debut_cours.minute > 30 else 0)
+    choix = None
+    for cours, alarme in sorted(CONFIG["horaires"].items()):
+        if heure(cours) <= (arrondi, 0):
+            choix = alarme
+    if choix is None:
+        return debut_cours - timedelta(minutes=CONFIG["avance_si_tres_tot_minutes"])
+    h, m = heure(choix)
+    return debut_cours.replace(hour=h, minute=m, second=0, microsecond=0)
+
+
+def calculer_prochaine_alarme(maintenant):
+    """Alarme d'après le premier vrai cours (pas annulé), sur les 14 prochains jours."""
+    for decalage in range(15):
+        jour = maintenant.date() + timedelta(days=decalage)
+        reels = cours_reels(cours_du_jour(jour))
+        if reels:
+            moment = heure_alarme(reels[0].start)
+            if moment > maintenant and ETAT["derniere_alarme"] != jour:
+                return moment
+    return None
+
+
+def alarme_secours(maintenant):
+    """Si Pronote ne répond pas : heure fixe, du lundi au vendredi."""
+    h, m = heure(CONFIG["heure_secours"])
+    for decalage in range(8):
+        moment = (maintenant + timedelta(days=decalage)).replace(hour=h, minute=m, second=0, microsecond=0)
+        if moment > maintenant and moment.weekday() < 5 and ETAT["derniere_alarme"] != moment.date():
+            return moment
+    return None
+
+
+def surveiller_absences(maintenant):
+    debut, fin = heure(CONFIG["surveillance_debut"]), heure(CONFIG["surveillance_fin"])
+    if not (debut <= (maintenant.hour, maintenant.minute) <= fin):
+        return
+    for c in cours_du_jour(maintenant.date()):
+        cle = (c.id, c.start.isoformat())
+        if est_annule(c) and c.start > maintenant and cle not in ETAT["annules_vus"]:
+            ETAT["annules_vus"].add(cle)
+            texte = f"Cours annulé : {matiere(c)} à {heure_parlee(c.start)}."
+            notifier("Prof absent", texte, f"absent-{c.id}")
+            if ETAT["derniere_alarme"] == maintenant.date() and not ALARME.en_cours:
+                dire(texte)
+
+
+def mettre_a_jour(maintenant):
+    try:
+        ETAT["prochaine_alarme"] = calculer_prochaine_alarme(maintenant)
+        surveiller_absences(maintenant)
+        ETAT["erreur"] = ""
+    except Exception as erreur:
+        journal("Erreur Pronote :", erreur)
+        ETAT["erreur"] = str(erreur)
+        prevue = ETAT["prochaine_alarme"]
+        if prevue is None or prevue <= maintenant:
+            ETAT["prochaine_alarme"] = alarme_secours(maintenant)
+    journal("Prochaine alarme :", ETAT["prochaine_alarme"])
+
+
+def planificateur():
+    derniere_maj = 0.0
+    while True:
+        maintenant = datetime.now()
+        prevue = ETAT["prochaine_alarme"]
+        if prevue and maintenant >= prevue:
+            ETAT["derniere_alarme"] = prevue.date()
+            ETAT["prochaine_alarme"] = None
+            ALARME.sonner()
+            derniere_maj = 0.0
+        # Mise à jour toutes les 15 min, et toutes les minutes dans l'heure qui précède l'alarme
+        proche = prevue and (prevue - maintenant) < timedelta(hours=1)
+        if time.time() - derniere_maj > (60 if proche else 900):
+            mettre_a_jour(maintenant)
+            derniere_maj = time.time()
+        time.sleep(20)
+
+
+# ---------- Page des boutons ----------
+
+PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Réveil</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;height:100vh;padding:5vw;display:flex;flex-direction:column;gap:4vw;
+ background:radial-gradient(circle at 50% 0%,#1b2340 0%,#07090f 70%);color:#eef;
+ font-family:system-ui,Roboto,sans-serif;user-select:none}
+#horloge{text-align:center;margin-top:2vh}
+#heure{font-size:24vw;font-weight:200;letter-spacing:-1vw;line-height:1}
+#date{font-size:4.5vw;color:#8a93b8;text-transform:capitalize;margin-top:1vw}
+#etat{align-self:center;padding:2vw 5vw;border-radius:99px;background:#ffffff14;font-size:4.2vw;color:#cfd6ff}
+#message{min-height:14vh;padding:4vw;border-radius:5vw;background:#ffffff0d;font-size:4.6vw;line-height:1.35;
+ color:#dde;display:flex;align-items:center;justify-content:center;text-align:center}
+button{border:0;border-radius:7vw;color:#fff;font:inherit;font-weight:700;display:flex;flex-direction:column;
+ align-items:center;justify-content:center;gap:1vw;box-shadow:0 2vw 6vw #0008;transition:transform .1s,filter .1s}
+button:active{transform:scale(.96);filter:brightness(1.2)}
+button span{font-size:12vw;line-height:1}
+#stop{flex:1.3;font-size:8vw;background:linear-gradient(135deg,#ff7a45,#e8344e)}
+#ligne{flex:1;display:flex;gap:4vw}#ligne button{flex:1;font-size:6vw}
+#meteo{background:linear-gradient(135deg,#3aa0ff,#4357e0)}#brief{background:linear-gradient(135deg,#34c27a,#11845b)}
+body.sonne #stop{animation:pulse 1s infinite}
+@keyframes pulse{50%{transform:scale(1.04);box-shadow:0 0 12vw #ff5a4a}}
+a{color:#5c6488;font-size:3.6vw;text-align:center;text-decoration:none}
+</style></head><body>
+<div id="horloge"><div id="heure">--:--</div><div id="date"></div></div>
+<div id="etat">…</div>
+<button id="stop" onclick="go('/stop')"><span>☀️</span>Je suis levé</button>
+<div id="ligne">
+ <button id="meteo" onclick="go('/meteo')"><span>🌦️</span>Météo</button>
+ <button id="brief" onclick="go('/briefing')"><span>🎒</span>Mon sac</button>
+</div>
+<div id="message">Appuie sur un bouton</div>
+<a href="/connexion">Connexion Pronote</a>
+<script>
+function horloge(){const d=new Date();heure.textContent=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+ date.textContent=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}
+async function go(u){message.textContent='…';try{const r=await fetch(u,{method:'POST'});message.textContent=await r.text()}
+ catch(e){message.textContent='Le réveil ne répond pas'};etat_()}
+async function etat_(){try{const r=await fetch('/etat');const t=await r.text();etat.textContent=t;
+ document.body.classList.toggle('sonne',t.includes('sonne'))}catch(e){etat.textContent='Réveil arrêté'}}
+horloge();etat_();setInterval(horloge,1000);setInterval(etat_,10000)
+</script></body></html>"""
+
+PAGE_CONNEXION = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Connexion Pronote</title>
+<style>body{background:#000;color:#eee;font-family:sans-serif;padding:5vw;font-size:5vw}
+textarea,input,button{width:100%;font-size:5vw;margin:2vw 0;box-sizing:border-box}</style></head><body>
+<p>Sur le PC, dans Pronote : icône QR code, choisis un code à 4 chiffres.
+Scanne le QR code avec l'appareil photo du A20e (Google Lens), copie le texte et colle-le ici.</p>
+<form method="post"><textarea name="qr" rows="6" placeholder='{"jeton":"…","login":"…","url":"…"}'></textarea>
+<input name="pin" inputmode="numeric" placeholder="Code à 4 chiffres"><button>Connecter</button></form>
+<p><a href="/" style="color:#888">Retour</a></p></body></html>"""
+
+
+def texte_etat():
+    prevue = ETAT["prochaine_alarme"]
+    if ALARME.en_cours:
+        return "L'alarme sonne !"
+    if ETAT["erreur"] and not FICHIER_IDENTIFIANTS.exists():
+        return "Pronote pas connecté (lien en bas)"
+    if prevue is None:
+        return "Pas d'alarme prévue"
+    jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+    texte = f"Alarme {jours[prevue.weekday()]} à {prevue:%H:%M}"
+    if ETAT["erreur"]:
+        texte += " (heure de secours, Pronote injoignable)"
+    return texte
+
+
+class Pages(BaseHTTPRequestHandler):
+    def _repondre(self, texte, type_="text/plain"):
+        corps = texte.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", f"{type_}; charset=utf-8")
+        self.send_header("Content-Length", str(len(corps)))
+        self.end_headers()
+        self.wfile.write(corps)
+
+    def do_GET(self):
+        if self.path == "/etat":
+            self._repondre(texte_etat())
+        elif self.path == "/connexion":
+            self._repondre(PAGE_CONNEXION, "text/html")
+        else:
+            self._repondre(PAGE, "text/html")
+
+    def do_POST(self):
+        if self.path == "/stop":
+            if ALARME.couper():
+                time.sleep(1)
+            self._repondre(briefing())
+        elif self.path == "/meteo":
+            self._repondre(meteo())
+        elif self.path == "/briefing":
+            self._repondre(briefing())
+        elif self.path == "/connexion":
+            longueur = int(self.headers.get("Content-Length", 0))
+            champs = urllib.parse.parse_qs(self.rfile.read(longueur).decode("utf-8"))
+            try:
+                nom = connexion_qr(champs["qr"][0].strip(), champs["pin"][0].strip())
+                mettre_a_jour(datetime.now())
+                self._repondre(f"Connecté : {nom}. Tu peux revenir à la page d'accueil.")
+            except Exception as erreur:
+                self._repondre(f"Échec de la connexion : {erreur}. Refais un QR code et réessaie.")
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+def main():
+    creer_son()
+    threading.Thread(target=planificateur, daemon=True).start()
+    journal(f"Page des boutons : http://localhost:{CONFIG['port']}")
+    ThreadingHTTPServer(("127.0.0.1", CONFIG["port"]), Pages).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
