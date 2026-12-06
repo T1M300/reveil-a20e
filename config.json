@@ -13,6 +13,8 @@
   "volume_depart": 1,
   "secondes_par_cran": 20,
   "musique": "musique.mp3",
+  "rappel": "rappel.mp3",
+  "rappel_apres_secondes": 180,
   "garder_enceinte_eveillee_minutes": 5,
   "mots_blouse": [
     "blouse"

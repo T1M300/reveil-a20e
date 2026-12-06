@@ -130,7 +130,13 @@ class Alarme:
                  [("Je suis levé", "/stop")])
         debut = dernier_cran = time.time()
         termux("termux-media-player", "play", str(son))
+        rappel = DOSSIER / CONFIG.get("rappel", "rappel.mp3")
         while not self.arret.wait(2) and time.time() - debut < DUREE_MAX_ALARME:
+            # Pas levé au bout de « rappel_apres_secondes » : on passe au son de rappel
+            if son != rappel and rappel.is_file() and time.time() - debut >= CONFIG.get("rappel_apres_secondes", 180):
+                son = rappel
+                journal("Rappel : toujours pas levé")
+                termux("termux-media-player", "play", str(son))
             if volume < CONFIG["volume"] and time.time() - dernier_cran >= CONFIG.get("secondes_par_cran", 20):
                 volume += 1
                 dernier_cran = time.time()
