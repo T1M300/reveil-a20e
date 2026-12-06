@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 
 apt update
-apt install -y python clang termux-api curl
+apt install -y python clang termux-api curl espeak
 pip install pronotepy
 
 # Démarrage automatique quand le téléphone s'allume (appli Termux:Boot)

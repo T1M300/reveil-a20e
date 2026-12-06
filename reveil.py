@@ -46,9 +46,25 @@ def termux(*args, attendre=True):
         journal("[simulation]", " ".join(args))
 
 
+VERROU_VOIX = threading.Lock()
+FICHIER_VOIX = DOSSIER / "voix.wav"
+
+
 def dire(texte):
+    """Voix eSpeak de Termux (paquet espeak) jouée par termux-media-player.
+    Évite le moteur de synthèse d'Android, absent en français sur le A20e."""
     journal("DIT :", texte)
-    termux("termux-tts-speak", "-l", "fr", "-r", "0.95", texte)
+    with VERROU_VOIX:
+        try:
+            subprocess.run(["espeak", "-v", "fr", "-s", "150", "-w", str(FICHIER_VOIX), texte],
+                           timeout=60, check=True)
+        except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            termux("termux-tts-speak", "-l", "fr", texte)
+            return
+        termux("termux-media-player", "play", str(FICHIER_VOIX))
+        with wave.open(str(FICHIER_VOIX), "rb") as f:
+            duree = f.getnframes() / f.getframerate()
+        time.sleep(duree + 0.5)
 
 
 def notifier(titre, texte, ident="info", boutons=()):
