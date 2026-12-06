@@ -455,7 +455,7 @@ def mettre_a_jour(maintenant):
     journal("Prochaine alarme :", ETAT["prochaine_alarme"], "(à la main)" if force else "")
 
 
-FICHIER_SILENCE = DOSSIER / "silence.wav"
+FICHIER_SILENCE = DOSSIER / "silence2.wav"
 
 
 def garder_enceinte_eveillee():
@@ -467,8 +467,9 @@ def garder_enceinte_eveillee():
             f.setnchannels(1)
             f.setsampwidth(2)
             f.setframerate(taux)
-            f.writeframes(b"".join(struct.pack("<h", 3 if n % 2 else -3) for n in range(2 * taux)))
+            f.writeframes(b"".join(struct.pack("<h", 1 if (n // 40) % 2 else -1) for n in range(2 * taux)))
     if not ALARME.en_cours:
+        termux("termux-volume", "music", "1")  # volume au minimum (l'alarme remet le sien)
         termux("termux-media-player", "play", str(FICHIER_SILENCE))
 
 
