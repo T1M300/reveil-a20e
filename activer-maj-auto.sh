@@ -16,6 +16,7 @@ bash "$DOSSIER/demarrer.sh"
 EOF
 chmod +x ~/.termux/boot/reveil.sh
 
+pkill -f demarrer.sh || true
 pkill -f reveil.py || true
 echo "C'est bon. Le réveil se met maintenant à jour tout seul."
 nohup bash "$DOSSIER/demarrer.sh" > /dev/null 2>&1 &
