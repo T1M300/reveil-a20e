@@ -469,7 +469,6 @@ def garder_enceinte_eveillee():
             f.setframerate(taux)
             f.writeframes(b"".join(struct.pack("<h", 1 if (n // 40) % 2 else -1) for n in range(2 * taux)))
     if not ALARME.en_cours:
-        termux("termux-volume", "music", "1")  # volume au minimum (l'alarme remet le sien)
         termux("termux-media-player", "play", str(FICHIER_SILENCE))
 
 
@@ -662,11 +661,18 @@ class Pages(BaseHTTPRequestHandler):
 
 
 def main():
+    try:
+        serveur = ThreadingHTTPServer(("127.0.0.1", CONFIG["port"]), Pages)
+    except OSError:
+        # Un autre réveil tourne déjà : on attend au lieu de tout relancer (et de faire du bruit)
+        journal("Port déjà pris, un autre réveil tourne : pause de 10 min")
+        time.sleep(600)
+        return
     creer_son()
     recuperer_musique()
     threading.Thread(target=planificateur, daemon=True).start()
     journal(f"Page des boutons : http://localhost:{CONFIG['port']}")
-    ThreadingHTTPServer(("127.0.0.1", CONFIG["port"]), Pages).serve_forever()
+    serveur.serve_forever()
 
 
 if __name__ == "__main__":
