@@ -442,6 +442,7 @@ a{color:#5c6488;font-size:3.6vw;text-align:center;text-decoration:none}
  <button id="brief" onclick="go('/briefing')"><span>🎒</span>Mon sac</button>
 </div>
 <div id="message">Appuie sur un bouton</div>
+<a href="#" onclick="go('/test-alarme');return false">Tester l'alarme</a>
 <a href="/connexion">Connexion Pronote</a>
 <script>
 function horloge(){const d=new Date();heure.textContent=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
@@ -505,6 +506,9 @@ class Pages(BaseHTTPRequestHandler):
             self._repondre(meteo())
         elif self.path == "/briefing":
             self._repondre(briefing())
+        elif self.path == "/test-alarme":
+            ALARME.sonner()
+            self._repondre("Test : l'alarme sonne. Touche « Je suis levé » pour la couper.")
         elif self.path == "/connexion":
             longueur = int(self.headers.get("Content-Length", 0))
             champs = urllib.parse.parse_qs(self.rfile.read(longueur).decode("utf-8"))
