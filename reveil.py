@@ -46,25 +46,9 @@ def termux(*args, attendre=True):
         journal("[simulation]", " ".join(args))
 
 
-VERROU_VOIX = threading.Lock()
-FICHIER_VOIX = DOSSIER / "voix.wav"
-
-
 def dire(texte):
-    """Voix eSpeak de Termux (paquet espeak) jouée par termux-media-player.
-    Évite le moteur de synthèse d'Android, absent en français sur le A20e."""
-    journal("DIT :", texte)
-    with VERROU_VOIX:
-        try:
-            subprocess.run(["espeak", "-v", "fr", "-s", "150", "-w", str(FICHIER_VOIX), texte],
-                           timeout=60, check=True)
-        except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            termux("termux-tts-speak", "-l", "fr", texte)
-            return
-        termux("termux-media-player", "play", str(FICHIER_VOIX))
-        with wave.open(str(FICHIER_VOIX), "rb") as f:
-            duree = f.getnframes() / f.getframerate()
-        time.sleep(duree + 0.5)
+    """Pas de voix (choix du 06/12) : le texte s'affiche sur la page et dans le journal."""
+    journal("AFFICHE :", texte.replace(chr(10), " "))
 
 
 def notifier(titre, texte, ident="info", boutons=()):
@@ -249,7 +233,7 @@ def texte_briefing(cours, devoirs):
         phrases.append("Prends " + " et ".join(cahiers) + ", et ton trieur.")
     else:
         phrases.append("Juste le trieur.")
-    return " ".join(phrases)
+    return chr(10).join(phrases)
 
 
 def briefing():
@@ -313,7 +297,7 @@ def texte_meteo(donnees):
         phrases.append("Pas de pluie prévue.")
     if tmin <= 0:
         phrases.append("Il gèle, couvre-toi bien.")
-    return " ".join(phrases)
+    return chr(10).join(phrases)
 
 
 def meteo():
@@ -437,7 +421,7 @@ body{margin:0;height:100vh;padding:5vw;display:flex;flex-direction:column;gap:4v
 #heure{font-size:24vw;font-weight:200;letter-spacing:-1vw;line-height:1}
 #date{font-size:4.5vw;color:#8a93b8;text-transform:capitalize;margin-top:1vw}
 #etat{align-self:center;padding:2vw 5vw;border-radius:99px;background:#ffffff14;font-size:4.2vw;color:#cfd6ff}
-#message{min-height:14vh;padding:4vw;border-radius:5vw;background:#ffffff0d;font-size:4.6vw;line-height:1.35;
+#message{min-height:14vh;padding:4vw;border-radius:5vw;background:#ffffff0d;font-size:4.6vw;line-height:1.35;white-space:pre-line;
  color:#dde;display:flex;align-items:center;justify-content:center;text-align:center}
 button{border:0;border-radius:7vw;color:#fff;font:inherit;font-weight:700;display:flex;flex-direction:column;
  align-items:center;justify-content:center;gap:1vw;box-shadow:0 2vw 6vw #0008;transition:transform .1s,filter .1s}
