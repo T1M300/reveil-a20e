@@ -546,6 +546,10 @@ async function etat_(){try{const r=await fetch('/etat');const t=await r.text();e
  document.body.classList.toggle('force',f);b645.textContent=f?'↩️ Annuler le 6 h 45':'⏰ Prochain réveil à 6 h 45'}catch(e){etat.textContent='Réveil arrêté'}}
 horloge();etat_();setInterval(horloge,1000);setInterval(etat_,10000)
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')
+// Écran toujours allumé tant que la page est ouverte
+async function eveil(){try{if('wakeLock' in navigator)await navigator.wakeLock.request('screen')}catch(e){}}
+eveil();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')eveil()})
+document.addEventListener('click',eveil)
 // Plein écran au premier toucher (si l'appli n'a pas pu être installée)
 document.addEventListener('click',()=>{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{})})
 </script></body></html>"""
