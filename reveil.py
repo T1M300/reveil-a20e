@@ -512,6 +512,7 @@ body{margin:0;height:100vh;padding:5vw;display:flex;flex-direction:column;gap:4v
 #etat{align-self:center;padding:2vw 5vw;border-radius:99px;background:#ffffff14;font-size:4.2vw;color:#cfd6ff}
 #message{min-height:14vh;padding:4vw;border-radius:5vw;background:#ffffff0d;font-size:4.6vw;line-height:1.35;white-space:pre-line;
  color:#dde;display:flex;align-items:center;justify-content:center;text-align:center}
+#message:empty{display:none}
 button{border:0;border-radius:7vw;color:#fff;font:inherit;font-weight:700;display:flex;flex-direction:column;
  align-items:center;justify-content:center;gap:1vw;box-shadow:0 2vw 6vw #0008;transition:transform .1s,filter .1s}
 button:active{transform:scale(.96);filter:brightness(1.2)}
@@ -533,7 +534,7 @@ a{color:#5c6488;font-size:3.6vw;text-align:center;text-decoration:none}
  <button id="brief" onclick="go('/briefing')"><span>🎒</span>Mon sac</button>
 </div>
 <button id="b645" onclick="go('/645')">⏰ Prochain réveil à 6 h 45</button>
-<div id="message">Appuie sur un bouton</div>
+<div id="message"></div>
 <a href="#" onclick="go('/test-alarme');return false">Tester l'alarme</a>
 <a href="/connexion">Connexion Pronote</a>
 <script>
