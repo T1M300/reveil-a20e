@@ -5,7 +5,7 @@
 # Quand une appli Termux:API plus récente que 0.53.0 sortira : apt-mark unhold termux-api && pkg upgrade
 set -e
 
-pkg install -y git cmake clang make
+apt install -y git cmake clang make
 cd "$TMPDIR"
 rm -rf termux-api-package
 git clone --depth 1 -b v0.60.0 https://github.com/termux/termux-api-package
