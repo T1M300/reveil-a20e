@@ -83,6 +83,15 @@ def creer_son():
 
 # ---------- Alarme ----------
 
+def lecture_en_cours():
+    try:
+        sortie = subprocess.run(["termux-media-player", "info"], capture_output=True,
+                                text=True, timeout=20).stdout
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return True  # PC (tests) ou pas de réponse : on ne relance pas
+    return "Playing" in sortie
+
+
 class Alarme:
     def __init__(self):
         self.arret = threading.Event()
@@ -96,14 +105,24 @@ class Alarme:
         threading.Thread(target=self._boucle, daemon=True).start()
 
     def _boucle(self):
+        """Musique (config « musique ») en boucle, sinon les bips. Volume progressif :
+        part de « volume_depart » et monte d'un cran toutes les « secondes_par_cran » jusqu'à « volume »."""
         journal("ALARME")
-        termux("termux-volume", "music", str(CONFIG["volume"]))
+        musique = DOSSIER / CONFIG.get("musique", "")
+        son = musique if musique.is_file() else FICHIER_SON
+        volume = CONFIG.get("volume_depart", 4)
+        termux("termux-volume", "music", str(volume))
         notifier("Debout !", "Lève-toi pour couper l'alarme.", "alarme",
                  [("Je suis levé", "/stop")])
-        debut = time.time()
-        while not self.arret.is_set() and time.time() - debut < DUREE_MAX_ALARME:
-            termux("termux-media-player", "play", str(FICHIER_SON))
-            self.arret.wait(DUREE_SON + 0.3)
+        debut = dernier_cran = time.time()
+        termux("termux-media-player", "play", str(son))
+        while not self.arret.wait(2) and time.time() - debut < DUREE_MAX_ALARME:
+            if volume < CONFIG["volume"] and time.time() - dernier_cran >= CONFIG.get("secondes_par_cran", 20):
+                volume += 1
+                dernier_cran = time.time()
+                termux("termux-volume", "music", str(volume))
+            if not lecture_en_cours():
+                termux("termux-media-player", "play", str(son))  # fin du morceau : on reprend
         termux("termux-media-player", "stop")
         termux("termux-notification-remove", "alarme")
         self.en_cours = False

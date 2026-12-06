@@ -10,8 +10,17 @@
   "heure_secours": "07:00",
   "port": 8080,
   "volume": 15,
-  "mots_blouse": ["blouse"],
-  "mots_ordi": ["ordi", "ordinateur", "pc portable"],
+  "volume_depart": 4,
+  "secondes_par_cran": 20,
+  "musique": "musique.mp3",
+  "mots_blouse": [
+    "blouse"
+  ],
+  "mots_ordi": [
+    "ordi",
+    "ordinateur",
+    "pc portable"
+  ],
   "surveillance_debut": "06:00",
   "surveillance_fin": "17:30"
 }
