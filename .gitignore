@@ -2,3 +2,4 @@ identifiants.json
 reveil.log
 alarme.wav
 __pycache__/
+alarme_forcee.txt

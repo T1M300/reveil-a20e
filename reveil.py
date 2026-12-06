@@ -316,7 +316,7 @@ def meteo():
 
 # ---------- Planification ----------
 
-ETAT = {"prochaine_alarme": None, "derniere_alarme": None, "annules_vus": set(), "erreur": ""}
+ETAT = {"prochaine_alarme": None, "calculee": None, "forcee": False, "derniere_alarme": None, "annules_vus": set(), "erreur": ""}
 
 
 def heure(texte):
@@ -376,18 +376,50 @@ def surveiller_absences(maintenant):
                 dire(texte)
 
 
+FICHIER_FORCE = DOSSIER / "alarme_forcee.txt"  # gardé sur disque : survit aux mises à jour
+
+
+def lire_force():
+    try:
+        return datetime.fromisoformat(FICHIER_FORCE.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def basculer_645():
+    """Bouton « 6 h 45 » : met la prochaine alarme à 6 h 45 le même jour, ou annule si déjà fait."""
+    maintenant = datetime.now()
+    if lire_force():
+        FICHIER_FORCE.unlink(missing_ok=True)
+        mettre_a_jour(maintenant)
+        return "Annulé : l'alarme reprend l'heure calculée.\n" + texte_etat()
+    base = ETAT["calculee"] or (maintenant + timedelta(days=1))
+    moment = base.replace(hour=6, minute=45, second=0, microsecond=0)
+    if moment <= maintenant:
+        moment += timedelta(days=1)
+    FICHIER_FORCE.write_text(moment.isoformat())
+    mettre_a_jour(maintenant)
+    return "C'est noté.\n" + texte_etat()
+
+
 def mettre_a_jour(maintenant):
     try:
-        ETAT["prochaine_alarme"] = calculer_prochaine_alarme(maintenant)
+        ETAT["calculee"] = calculer_prochaine_alarme(maintenant)
         surveiller_absences(maintenant)
         ETAT["erreur"] = ""
     except Exception as erreur:
         journal("Erreur Pronote :", erreur)
         ETAT["erreur"] = str(erreur)
-        prevue = ETAT["prochaine_alarme"]
+        prevue = ETAT["calculee"]
         if prevue is None or prevue <= maintenant:
-            ETAT["prochaine_alarme"] = alarme_secours(maintenant)
-    journal("Prochaine alarme :", ETAT["prochaine_alarme"])
+            ETAT["calculee"] = alarme_secours(maintenant)
+    force = lire_force()
+    if force and force <= maintenant - timedelta(hours=1):
+        FICHIER_FORCE.unlink(missing_ok=True)  # oubliée (téléphone éteint à l'heure prévue)
+        force = None
+    ETAT["forcee"] = bool(force)
+    ETAT["prochaine_alarme"] = force or ETAT["calculee"]
+    journal("Prochaine alarme :", ETAT["prochaine_alarme"], "(à la main)" if force else "")
 
 
 def planificateur():
@@ -398,6 +430,7 @@ def planificateur():
         if prevue and maintenant >= prevue:
             ETAT["derniere_alarme"] = prevue.date()
             ETAT["prochaine_alarme"] = None
+            FICHIER_FORCE.unlink(missing_ok=True)
             ALARME.sonner()
             derniere_maj = 0.0
         # Mise à jour toutes les 15 min, et toutes les minutes dans l'heure qui précède l'alarme
@@ -429,6 +462,8 @@ button:active{transform:scale(.96);filter:brightness(1.2)}
 button span{font-size:12vw;line-height:1}
 #stop{flex:1.3;font-size:8vw;background:linear-gradient(135deg,#ff7a45,#e8344e)}
 #ligne{flex:1;display:flex;gap:4vw}#ligne button{flex:1;font-size:6vw}
+#b645{padding:4vw;font-size:5vw;flex-direction:row;background:linear-gradient(135deg,#8a5cf6,#5b3fd1)}
+body.force #b645{background:#ffffff1a;box-shadow:none}
 #meteo{background:linear-gradient(135deg,#3aa0ff,#4357e0)}#brief{background:linear-gradient(135deg,#34c27a,#11845b)}
 body.sonne #stop{animation:pulse 1s infinite}
 @keyframes pulse{50%{transform:scale(1.04);box-shadow:0 0 12vw #ff5a4a}}
@@ -441,6 +476,7 @@ a{color:#5c6488;font-size:3.6vw;text-align:center;text-decoration:none}
  <button id="meteo" onclick="go('/meteo')"><span>🌦️</span>Météo</button>
  <button id="brief" onclick="go('/briefing')"><span>🎒</span>Mon sac</button>
 </div>
+<button id="b645" onclick="go('/645')">⏰ Prochain réveil à 6 h 45</button>
 <div id="message">Appuie sur un bouton</div>
 <a href="#" onclick="go('/test-alarme');return false">Tester l'alarme</a>
 <a href="/connexion">Connexion Pronote</a>
@@ -450,7 +486,8 @@ function horloge(){const d=new Date();heure.textContent=d.toLocaleTimeString('fr
 async function go(u){message.textContent='…';try{const r=await fetch(u,{method:'POST'});message.textContent=await r.text()}
  catch(e){message.textContent='Le réveil ne répond pas'};etat_()}
 async function etat_(){try{const r=await fetch('/etat');const t=await r.text();etat.textContent=t;
- document.body.classList.toggle('sonne',t.includes('sonne'))}catch(e){etat.textContent='Réveil arrêté'}}
+ document.body.classList.toggle('sonne',t.includes('sonne'));const f=t.includes('à la main');
+ document.body.classList.toggle('force',f);b645.textContent=f?'↩️ Annuler le 6 h 45':'⏰ Prochain réveil à 6 h 45'}catch(e){etat.textContent='Réveil arrêté'}}
 horloge();etat_();setInterval(horloge,1000);setInterval(etat_,10000)
 </script></body></html>"""
 
@@ -469,13 +506,15 @@ def texte_etat():
     prevue = ETAT["prochaine_alarme"]
     if ALARME.en_cours:
         return "L'alarme sonne !"
-    if ETAT["erreur"] and not FICHIER_IDENTIFIANTS.exists():
+    if ETAT["erreur"] and not FICHIER_IDENTIFIANTS.exists() and not ETAT["forcee"]:
         return "Pronote pas connecté (lien en bas)"
     if prevue is None:
         return "Pas d'alarme prévue"
     jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
     texte = f"Alarme {jours[prevue.weekday()]} à {prevue:%H:%M}"
-    if ETAT["erreur"]:
+    if ETAT["forcee"]:
+        texte += " (réglée à la main)"
+    elif ETAT["erreur"]:
         texte += " (heure de secours, Pronote injoignable)"
     return texte
 
@@ -506,6 +545,8 @@ class Pages(BaseHTTPRequestHandler):
             self._repondre(meteo())
         elif self.path == "/briefing":
             self._repondre(briefing())
+        elif self.path == "/645":
+            self._repondre(basculer_645())
         elif self.path == "/test-alarme":
             ALARME.sonner()
             self._repondre("Test : l'alarme sonne. Touche « Je suis levé » pour la couper.")
