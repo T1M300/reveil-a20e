@@ -13,6 +13,7 @@
   "volume_depart": 4,
   "secondes_par_cran": 20,
   "musique": "musique.mp3",
+  "garder_enceinte_eveillee_minutes": 5,
   "mots_blouse": [
     "blouse"
   ],

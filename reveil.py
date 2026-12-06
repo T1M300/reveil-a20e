@@ -455,9 +455,31 @@ def mettre_a_jour(maintenant):
     journal("Prochaine alarme :", ETAT["prochaine_alarme"], "(à la main)" if force else "")
 
 
+FICHIER_SILENCE = DOSSIER / "silence.wav"
+
+
+def garder_enceinte_eveillee():
+    """Joue 2 s d'un souffle inaudible : l'enceinte Bluetooth croit recevoir du son
+    et ne se met pas en veille toute seule."""
+    if not FICHIER_SILENCE.exists():
+        taux = 8000
+        with wave.open(str(FICHIER_SILENCE), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(taux)
+            f.writeframes(b"".join(struct.pack("<h", 3 if n % 2 else -3) for n in range(2 * taux)))
+    if not ALARME.en_cours:
+        termux("termux-media-player", "play", str(FICHIER_SILENCE))
+
+
 def planificateur():
     derniere_maj = 0.0
+    dernier_souffle = 0.0
     while True:
+        minutes = CONFIG.get("garder_enceinte_eveillee_minutes", 5)
+        if minutes and time.time() - dernier_souffle > minutes * 60:
+            garder_enceinte_eveillee()
+            dernier_souffle = time.time()
         maintenant = datetime.now()
         prevue = ETAT["prochaine_alarme"]
         if prevue and maintenant >= prevue:
