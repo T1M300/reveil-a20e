@@ -83,6 +83,19 @@ def creer_son():
 
 # ---------- Alarme ----------
 
+def recuperer_musique():
+    """Si un fichier du même nom est dans Téléchargements du téléphone, on le prend (rien à taper)."""
+    nom = CONFIG.get("musique", "")
+    source = Path.home() / "storage" / "downloads" / nom
+    cible = DOSSIER / nom
+    try:
+        if nom and source.is_file() and (not cible.is_file() or source.stat().st_size != cible.stat().st_size):
+            cible.write_bytes(source.read_bytes())
+            journal("Nouvelle musique d'alarme copiée")
+    except OSError as erreur:
+        journal("Musique illisible dans Téléchargements :", erreur)
+
+
 def lecture_en_cours():
     try:
         sortie = subprocess.run(["termux-media-player", "info"], capture_output=True,
@@ -108,6 +121,7 @@ class Alarme:
         """Musique (config « musique ») en boucle, sinon les bips. Volume progressif :
         part de « volume_depart » et monte d'un cran toutes les « secondes_par_cran » jusqu'à « volume »."""
         journal("ALARME")
+        recuperer_musique()
         musique = DOSSIER / CONFIG.get("musique", "")
         son = musique if musique.is_file() else FICHIER_SON
         volume = CONFIG.get("volume_depart", 4)
@@ -588,6 +602,7 @@ class Pages(BaseHTTPRequestHandler):
 
 def main():
     creer_son()
+    recuperer_musique()
     threading.Thread(target=planificateur, daemon=True).start()
     journal(f"Page des boutons : http://localhost:{CONFIG['port']}")
     ThreadingHTTPServer(("127.0.0.1", CONFIG["port"]), Pages).serve_forever()
