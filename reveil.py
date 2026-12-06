@@ -500,7 +500,8 @@ def planificateur():
 
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Réveil</title><style>
+<title>Réveil</title><link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#07090f"><style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;height:100vh;padding:5vw;display:flex;flex-direction:column;gap:4vw;
  background:radial-gradient(circle at 50% 0%,#1b2340 0%,#07090f 70%);color:#eef;
@@ -544,7 +545,36 @@ async function etat_(){try{const r=await fetch('/etat');const t=await r.text();e
  document.body.classList.toggle('sonne',t.includes('sonne'));const f=t.includes('à la main');
  document.body.classList.toggle('force',f);b645.textContent=f?'↩️ Annuler le 6 h 45':'⏰ Prochain réveil à 6 h 45'}catch(e){etat.textContent='Réveil arrêté'}}
 horloge();etat_();setInterval(horloge,1000);setInterval(etat_,10000)
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')
 </script></body></html>"""
+
+MANIFESTE = json.dumps({
+    "name": "Réveil", "short_name": "Réveil", "start_url": "/", "scope": "/",
+    "display": "fullscreen", "orientation": "portrait",
+    "background_color": "#07090f", "theme_color": "#07090f",
+    "icons": [{"src": "/icone192.png", "sizes": "192x192", "type": "image/png"},
+              {"src": "/icone512.png", "sizes": "512x512", "type": "image/png"}],
+})
+
+
+def icone_png(taille):
+    """Icône de l'appli : rond orange sur fond sombre, dessinée sans bibliothèque."""
+    import zlib
+    lignes = []
+    r = taille * 0.36
+    for y in range(taille):
+        ligne = bytearray([0])
+        for x in range(taille):
+            dedans = (x - taille / 2) ** 2 + (y - taille / 2) ** 2 <= r * r
+            ligne += bytes((255, 122, 69) if dedans else (7, 9, 15))
+        lignes.append(bytes(ligne))
+
+    def bloc(type_, donnees):
+        return (struct.pack(">I", len(donnees)) + type_ + donnees
+                + struct.pack(">I", zlib.crc32(type_ + donnees) & 0xFFFFFFFF))
+    return (bytes([137, 80, 78, 71, 13, 10, 26, 10]) + bloc(b"IHDR", struct.pack(">IIBBBBB", taille, taille, 8, 2, 0, 0, 0))
+            + bloc(b"IDAT", zlib.compress(b"".join(lignes))) + bloc(b"IEND", b""))
+
 
 PAGE_CONNEXION = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Connexion Pronote</title>
@@ -576,9 +606,9 @@ def texte_etat():
 
 class Pages(BaseHTTPRequestHandler):
     def _repondre(self, texte, type_="text/plain"):
-        corps = texte.encode("utf-8")
+        corps = texte if isinstance(texte, bytes) else texte.encode("utf-8")
         self.send_response(200)
-        self.send_header("Content-Type", f"{type_}; charset=utf-8")
+        self.send_header("Content-Type", type_ if isinstance(texte, bytes) else f"{type_}; charset=utf-8")
         self.send_header("Content-Length", str(len(corps)))
         self.end_headers()
         self.wfile.write(corps)
@@ -588,6 +618,12 @@ class Pages(BaseHTTPRequestHandler):
             self._repondre(texte_etat())
         elif self.path == "/connexion":
             self._repondre(PAGE_CONNEXION, "text/html")
+        elif self.path == "/manifest.json":
+            self._repondre(MANIFESTE, "application/manifest+json")
+        elif self.path == "/sw.js":
+            self._repondre("self.addEventListener('fetch', () => {});", "text/javascript")
+        elif self.path.startswith("/icone"):
+            self._repondre(icone_png(512 if "512" in self.path else 192), "image/png")
         else:
             self._repondre(PAGE, "text/html")
 
