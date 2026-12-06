@@ -15,5 +15,5 @@ make
 make install
 apt-mark hold termux-api
 
-echo "Réparé. Test :"
-termux-tts-speak "bonjour, la voix marche"
+echo "Réparé. Test (doit afficher la batterie) :"
+termux-battery-status

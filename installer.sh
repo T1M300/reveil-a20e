@@ -1,20 +1,15 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Installation du réveil dans Termux. Lancer : bash installer.sh
+# Installation du réveil dans Termux, depuis un clone git du dépôt :
+#   git clone https://github.com/T1M300/reveil-a20e ~/reveil-git && bash ~/reveil-git/installer.sh
 set -e
 cd "$(dirname "$0")"
 
 apt update
-apt install -y python clang termux-api curl
+apt install -y python clang termux-api curl git
 pip install pronotepy
 
-# Démarrage automatique quand le téléphone s'allume (appli Termux:Boot)
-mkdir -p ~/.termux/boot
-cat > ~/.termux/boot/reveil.sh <<EOF
-#!/data/data/com.termux/files/usr/bin/bash
-termux-wake-lock
-cd "$(pwd)"
-python reveil.py >> reveil.log 2>&1
-EOF
-chmod +x ~/.termux/boot/reveil.sh
+# Contournement du bug --el de termux-api 0.60.1 (voir reparer-api.sh)
+bash reparer-api.sh || true
 
-echo "Installé. Lance maintenant : bash ~/.termux/boot/reveil.sh"
+# Démarrage automatique (Termux:Boot) + mises à jour automatiques depuis GitHub
+bash activer-maj-auto.sh
