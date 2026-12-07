@@ -9,7 +9,7 @@
   "avance_si_tres_tot_minutes": 75,
   "heure_secours": "07:00",
   "port": 8080,
-  "volume": 9,
+  "volume": 6,
   "volume_depart": 1,
   "secondes_par_cran": 20,
   "musique": "musique.mp3",
