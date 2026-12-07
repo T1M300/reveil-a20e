@@ -7,6 +7,7 @@ Page des boutons : http://localhost:8080 sur le téléphone.
 import json
 import math
 import struct
+import shutil
 import subprocess
 import threading
 import time
@@ -96,6 +97,35 @@ def recuperer_musique():
         journal("Musique illisible dans Téléchargements :", erreur)
 
 
+def son_adouci(preparer=True):
+    """Copie de la musique avec le son multiplié par « gain_musique » (0.5 = moitié).
+    Faite une fois avec ffmpeg (installé tout seul) ; sans ffmpeg, on garde l'original."""
+    musique = DOSSIER / CONFIG.get("musique", "")
+    gain = CONFIG.get("gain_musique", 1)
+    if not musique.is_file() or gain == 1:
+        return musique
+    cible = DOSSIER / f"{musique.stem}_gain{gain}.mp3"
+    if cible.is_file() and cible.stat().st_mtime >= musique.stat().st_mtime:
+        return cible
+    if not preparer:
+        return musique  # pendant l'alarme : on ne fait pas attendre, on prend l'original
+    try:
+        if not shutil.which("ffmpeg") and shutil.which("apt"):
+            journal("Installation de ffmpeg…")
+            subprocess.run(["apt", "install", "-y", "ffmpeg"], capture_output=True, timeout=1800)
+        if shutil.which("ffmpeg"):
+            temp = cible.with_name("en_cours_" + cible.name)  # renommé à la fin : jamais de fichier à moitié fait
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(musique),
+                            "-af", f"volume={gain}", str(temp)], capture_output=True, timeout=600)
+            if temp.is_file() and temp.stat().st_size > 0:
+                temp.replace(cible)
+                journal("Musique adoucie prête :", cible.name)
+                return cible
+    except (OSError, subprocess.TimeoutExpired) as erreur:
+        journal("Musique adoucie impossible :", erreur)
+    return musique
+
+
 def lecture_en_cours():
     try:
         sortie = subprocess.run(["termux-media-player", "info"], capture_output=True,
@@ -122,7 +152,7 @@ class Alarme:
         part de « volume_depart » et monte d'un cran toutes les « secondes_par_cran » jusqu'à « volume »."""
         journal("ALARME")
         recuperer_musique()
-        musique = DOSSIER / CONFIG.get("musique", "")
+        musique = son_adouci(preparer=False)
         son = musique if musique.is_file() else FICHIER_SON
         volume = CONFIG.get("volume_depart", 4)
         termux("termux-volume", "music", str(volume))
@@ -681,6 +711,7 @@ def main():
         return
     creer_son()
     recuperer_musique()
+    threading.Thread(target=son_adouci, daemon=True).start()  # prépare la musique adoucie à l'avance
     threading.Thread(target=planificateur, daemon=True).start()
     journal(f"Page des boutons : http://localhost:{CONFIG['port']}")
     serveur.serve_forever()
