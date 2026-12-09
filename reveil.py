@@ -455,6 +455,33 @@ def lire_force():
         return None
 
 
+def regler_prochain(heure):
+    """Choix du prochain réveil : « HH:MM » le jour de l'alarme calculée, ou « annuler »."""
+    maintenant = datetime.now()
+    if heure == "annuler":
+        FICHIER_FORCE.unlink(missing_ok=True)
+        mettre_a_jour(maintenant)
+        return "Annulé : l'alarme reprend l'heure calculée." + chr(10) + texte_etat()
+    try:
+        h, m = (int(x) for x in heure.split(":"))
+        base = ETAT["calculee"] or (maintenant + timedelta(days=1))
+        moment = base.replace(hour=h, minute=m, second=0, microsecond=0)
+    except ValueError:
+        return "Heure pas comprise : " + heure
+    if moment <= maintenant:
+        moment += timedelta(days=1)
+    FICHIER_FORCE.write_text(moment.isoformat())
+    mettre_a_jour(maintenant)
+    return "C'est noté." + chr(10) + texte_etat()
+
+
+def page_accueil():
+    boutons = "".join(
+        f'<button onclick="regle(&quot;{alarme}&quot;)">Cours {int(cours[:2])} h<small>{alarme.replace(":", " h ")}</small></button>'
+        for cours, alarme in sorted(CONFIG["horaires"].items()))
+    return PAGE.replace("{{CHOIX}}", boutons)
+
+
 def basculer_645():
     """Bouton « 6 h 45 » : met la prochaine alarme à 6 h 45 le même jour, ou annule si déjà fait."""
     maintenant = datetime.now()
@@ -555,8 +582,14 @@ button:active{transform:scale(.96);filter:brightness(1.2)}
 button span{font-size:12vw;line-height:1}
 #stop{flex:1.3;font-size:8vw;background:linear-gradient(135deg,#ff7a45,#e8344e)}
 #ligne{flex:1;display:flex;gap:4vw}#ligne button{flex:1;font-size:6vw}
-#b645{padding:4vw;font-size:5vw;flex-direction:row;background:linear-gradient(135deg,#8a5cf6,#5b3fd1)}
-body.force #b645{background:#ffffff1a;box-shadow:none}
+#choix{padding:4vw;border-radius:6vw;background:linear-gradient(135deg,#8a5cf6,#5b3fd1);display:flex;flex-direction:column;gap:2.5vw}
+#choix p{margin:0;font-size:4.4vw;font-weight:700;text-align:center}
+#heures{display:flex;gap:2vw}#heures button{flex:1;padding:2.5vw 0;font-size:4vw;background:#ffffff22;box-shadow:none;border-radius:4vw}
+#heures small{font-size:3.3vw;font-weight:400;opacity:.8}
+#perso{display:flex;gap:2vw}#perso input{flex:1;font:inherit;font-size:5vw;border:0;border-radius:4vw;padding:2vw;background:#ffffff22;color:#fff;text-align:center}
+#perso button{padding:2vw 5vw;font-size:4.5vw;background:#ffffff33;box-shadow:none;border-radius:4vw}
+#annuler{display:none;padding:2.5vw;font-size:4.2vw;background:#0004;box-shadow:none;border-radius:4vw}
+body.force #annuler{display:flex}
 #meteo{background:linear-gradient(135deg,#3aa0ff,#4357e0)}#brief{background:linear-gradient(135deg,#34c27a,#11845b)}
 body.sonne #stop{animation:pulse 1s infinite}
 @keyframes pulse{50%{transform:scale(1.04);box-shadow:0 0 12vw #ff5a4a}}
@@ -569,7 +602,11 @@ a{color:#5c6488;font-size:3.6vw;text-align:center;text-decoration:none}
  <button id="meteo" onclick="go('/meteo')"><span>🌦️</span>Météo</button>
  <button id="brief" onclick="go('/briefing')"><span>🎒</span>Mon sac</button>
 </div>
-<button id="b645" onclick="go('/645')">⏰ Prochain réveil à 6 h 45</button>
+<div id="choix"><p>⏰ Prochain réveil comme si…</p>
+ <div id="heures">{{CHOIX}}</div>
+ <div id="perso"><input id="hperso" type="time" value="07:00"><button onclick="regle(hperso.value)">OK</button></div>
+ <button id="annuler" onclick="regle('annuler')">↩️ Revenir à l'heure calculée</button>
+</div>
 <div id="message"></div>
 <a href="#" onclick="go('/test-alarme');return false">Tester l'alarme</a>
 <a href="/connexion">Connexion Pronote</a>
@@ -578,9 +615,10 @@ function horloge(){const d=new Date();heure.textContent=d.toLocaleTimeString('fr
  date.textContent=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}
 async function go(u){message.textContent='…';try{const r=await fetch(u,{method:'POST'});message.textContent=await r.text()}
  catch(e){message.textContent='Le réveil ne répond pas'};etat_()}
+function regle(h){if(h)go('/reveil?h='+encodeURIComponent(h))}
 async function etat_(){try{const r=await fetch('/etat');const t=await r.text();etat.textContent=t;
  document.body.classList.toggle('sonne',t.includes('sonne'));const f=t.includes('à la main');
- document.body.classList.toggle('force',f);b645.textContent=f?'↩️ Annuler le 6 h 45':'⏰ Prochain réveil à 6 h 45'}catch(e){etat.textContent='Réveil arrêté'}}
+ document.body.classList.toggle('force',f)}catch(e){etat.textContent='Réveil arrêté'}}
 horloge();etat_();setInterval(horloge,1000);setInterval(etat_,10000)
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')
 // Écran toujours allumé tant que la page est ouverte
@@ -668,7 +706,7 @@ class Pages(BaseHTTPRequestHandler):
         elif self.path.startswith("/icone"):
             self._repondre(icone_png(512 if "512" in self.path else 192), "image/png")
         else:
-            self._repondre(PAGE, "text/html")
+            self._repondre(page_accueil(), "text/html")
 
     def do_POST(self):
         if self.path == "/stop":
@@ -679,6 +717,9 @@ class Pages(BaseHTTPRequestHandler):
             self._repondre(meteo())
         elif self.path == "/briefing":
             self._repondre(briefing())
+        elif self.path.startswith("/reveil?"):
+            h = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("h", [""])[0]
+            self._repondre(regler_prochain(h))
         elif self.path == "/645":
             self._repondre(basculer_645())
         elif self.path == "/test-alarme":
