@@ -8,6 +8,7 @@ import json
 import math
 import struct
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -559,6 +560,28 @@ def planificateur():
         time.sleep(20)
 
 
+# ---------- Allumer le PC (Wake-on-LAN) ----------
+
+def allumer_pc():
+    """Envoie le « paquet magique » qui réveille le PC branché en Ethernet sur la box."""
+    mac = "".join(c for c in CONFIG.get("pc_mac", "") if c in "0123456789abcdefABCDEF")
+    if len(mac) != 12:
+        return "Adresse MAC du PC manquante : mets-la dans « pc_mac » de config.json."
+    paquet = b"\xff" * 6 + bytes.fromhex(mac) * 16
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            for _ in range(3):
+                for port in (9, 7):
+                    s.sendto(paquet, (CONFIG.get("pc_broadcast", "255.255.255.255"), port))
+                time.sleep(0.2)
+    except OSError as erreur:
+        journal("Wake-on-LAN :", erreur)
+        return f"Impossible d'envoyer le signal au PC : {erreur}. Le Wi-Fi est bien allumé ?"
+    journal("Wake-on-LAN envoyé à", mac)
+    return "💻 Signal envoyé ! Le PC devrait s'allumer d'ici quelques secondes."
+
+
 # ---------- Page des boutons ----------
 
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
@@ -591,6 +614,7 @@ button span{font-size:12vw;line-height:1}
 #annuler{display:none;padding:2.5vw;font-size:4.2vw;background:#0004;box-shadow:none;border-radius:4vw}
 body.force #annuler{display:flex}
 #meteo{background:linear-gradient(135deg,#3aa0ff,#4357e0)}#brief{background:linear-gradient(135deg,#34c27a,#11845b)}
+#pc{background:linear-gradient(135deg,#f5b73b,#d9822b)}
 body.sonne #stop{animation:pulse 1s infinite}
 @keyframes pulse{50%{transform:scale(1.04);box-shadow:0 0 12vw #ff5a4a}}
 a{color:#5c6488;font-size:3.6vw;text-align:center;text-decoration:none}
@@ -601,6 +625,7 @@ a{color:#5c6488;font-size:3.6vw;text-align:center;text-decoration:none}
 <div id="ligne">
  <button id="meteo" onclick="go('/meteo')"><span>🌦️</span>Météo</button>
  <button id="brief" onclick="go('/briefing')"><span>🎒</span>Mon sac</button>
+ <button id="pc" onclick="go('/pc')"><span>💻</span>PC</button>
 </div>
 <div id="choix"><p>⏰ Prochain réveil comme si…</p>
  <div id="heures">{{CHOIX}}</div>
@@ -720,6 +745,8 @@ class Pages(BaseHTTPRequestHandler):
         elif self.path.startswith("/reveil?"):
             h = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("h", [""])[0]
             self._repondre(regler_prochain(h))
+        elif self.path == "/pc":
+            self._repondre(allumer_pc())
         elif self.path == "/645":
             self._repondre(basculer_645())
         elif self.path == "/test-alarme":

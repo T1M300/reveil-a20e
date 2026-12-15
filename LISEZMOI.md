@@ -38,5 +38,6 @@ Laisse Termux ouvert en arrière-plan. Au prochain redémarrage, ça se relance 
 - `avance_si_tres_tot_minutes` : si le cours commence avant 8 h, alarme 1 h 15 avant.
 - `heure_secours` : heure de l'alarme si Pronote ne répond pas (lundi à vendredi).
 - `mots_blouse`, `mots_ordi` : mots cherchés dans les devoirs.
+- `pc_mac` : adresse MAC du PC pour le bouton « 💻 PC » (voir `TUTO-PC.md`).
 
 Après une modif : redémarre le téléphone, ou tape `pkill -f reveil.py` puis `bash ~/.termux/boot/reveil.sh`.
