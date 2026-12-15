@@ -26,5 +26,8 @@
     "pc portable"
   ],
   "surveillance_debut": "06:00",
-  "surveillance_fin": "17:30"
+  "surveillance_fin": "17:30",
+  "pc_mac": "",
+  "pc_broadcast": "255.255.255.255",
+  "ecoute": "0.0.0.0"
 }
