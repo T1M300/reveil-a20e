@@ -771,7 +771,8 @@ class Pages(BaseHTTPRequestHandler):
 
 def main():
     try:
-        serveur = ThreadingHTTPServer(("127.0.0.1", CONFIG["port"]), Pages)
+        # "0.0.0.0" = page joignable depuis un autre téléphone (Wi-Fi maison ou Tailscale)
+        serveur = ThreadingHTTPServer((CONFIG.get("ecoute", "127.0.0.1"), CONFIG["port"]), Pages)
     except OSError:
         # Un autre réveil tourne déjà : on attend au lieu de tout relancer (et de faire du bruit)
         journal("Port déjà pris, un autre réveil tourne : pause de 10 min")

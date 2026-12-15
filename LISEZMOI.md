@@ -39,5 +39,6 @@ Laisse Termux ouvert en arrière-plan. Au prochain redémarrage, ça se relance 
 - `heure_secours` : heure de l'alarme si Pronote ne répond pas (lundi à vendredi).
 - `mots_blouse`, `mots_ordi` : mots cherchés dans les devoirs.
 - `pc_mac` : adresse MAC du PC pour le bouton « 💻 PC » (voir `TUTO-PC.md`).
+- `ecoute` : `"0.0.0.0"` pour ouvrir la page depuis un autre téléphone (Wi-Fi ou Tailscale), `"127.0.0.1"` pour le A20e seul.
 
 Après une modif : redémarre le téléphone, ou tape `pkill -f reveil.py` puis `bash ~/.termux/boot/reveil.sh`.

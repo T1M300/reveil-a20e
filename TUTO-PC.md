@@ -57,6 +57,25 @@ et touche-le — en étant **connecté au Wi-Fi de la maison**.
 
 ---
 
+## Depuis l'extérieur (4G, lycée…) avec la Livebox 🌍
+
+On passe par le **A20e**, qui est toujours allumé à la maison : ton téléphone lui parle à distance,
+et lui allume le PC. Pour ça on utilise **Tailscale** (gratuit), un « tunnel privé » entre tes deux téléphones.
+Rien à toucher sur la Livebox.
+
+1. **Sur le A20e** : installe **Tailscale** (Play Store), ouvre-le, connecte-toi avec ton compte Google,
+   accepte la demande de VPN. Dans Paramètres > Applications > Tailscale > Batterie : **Non restreint**.
+   Note l'adresse qui commence par **100.** (ex. `100.64.12.34`). 📝
+2. **Sur ton téléphone perso** : installe **Tailscale**, connecte-toi avec **le même compte Google**.
+3. Sur ton téléphone perso, ouvre Chrome à l'adresse `http://100.64.12.34:8080` (ton adresse en 100.)
+   → la page du réveil s'affiche → **⋮ > Ajouter à l'écran d'accueil**.
+4. Où que tu sois, ouvre cette icône et touche **💻 PC**. 🎉
+
+ℹ️ À la maison sur le Wi-Fi, ça marche aussi avec l'adresse du A20e sur la box
+(Livebox : `http://192.168.1.1` > Mon réseau > le A20e), ex. `http://192.168.1.20:8080`.
+
+---
+
 ## Ça ne marche pas ?
 
 | Problème | Solution |
@@ -64,4 +83,5 @@ et touche-le — en étant **connecté au Wi-Fi de la maison**.
 | « Adresse MAC du PC manquante » | Étape 4 pas faite ou pas encore mise à jour (attends 5 min). |
 | Rien ne se passe | Vérifie que la petite LED de la prise Ethernet du PC reste allumée quand le PC est éteint. Sinon → revoir l'étape 3 (BIOS, ErP désactivé). |
 | Marche après une mise en veille mais pas après un arrêt | Démarrage rapide encore actif → étape 2b. |
+| Page injoignable depuis l'extérieur | Tailscale doit être allumé sur les deux téléphones (même compte), et le réveil lancé sur le A20e. |
 | Marche une fois puis plus | Le PC a été débranché de la prise : il faut l'allumer une fois au bouton après une coupure de courant. |
