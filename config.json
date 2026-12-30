@@ -30,5 +30,6 @@
   "pc_mac": "18-C0-4D-CA-1C-18",
   "pc_broadcast": "192.168.1.255",
   "ecoute": "0.0.0.0",
-  "reveil_unique": "2026-12-30T10:00"
+  "reveil_unique": "2026-12-30T10:00",
+  "bip_test": "2026-12-30T01:15"
 }

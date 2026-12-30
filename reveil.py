@@ -543,6 +543,21 @@ def garder_enceinte_eveillee():
         termux("termux-media-player", "play", str(FICHIER_SILENCE))
 
 
+def bip_test(maintenant):
+    """Bip unique réglé à distance ("bip_test": "2026-12-30T01:15" dans config.json),
+    pour vérifier l'enceinte. Joué une fois, jusqu'à 15 min après l'heure."""
+    try:
+        moment = datetime.fromisoformat(CONFIG.get("bip_test") or "")
+    except ValueError:
+        return
+    if ETAT.get("bip_fait") == moment or not (moment <= maintenant < moment + timedelta(minutes=15)):
+        return
+    ETAT["bip_fait"] = moment
+    journal("Bip de test")
+    termux("termux-volume", "music", str(CONFIG["volume"]))
+    termux("termux-media-player", "play", str(FICHIER_SON))
+
+
 def planificateur():
     derniere_maj = 0.0
     dernier_souffle = 0.0
@@ -552,6 +567,7 @@ def planificateur():
             garder_enceinte_eveillee()
             dernier_souffle = time.time()
         maintenant = datetime.now()
+        bip_test(maintenant)
         prevue = ETAT["prochaine_alarme"]
         if prevue and maintenant >= prevue:
             ETAT["derniere_alarme"] = prevue.date()
