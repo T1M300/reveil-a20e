@@ -514,6 +514,13 @@ def mettre_a_jour(maintenant):
     if force and force <= maintenant - timedelta(hours=1):
         FICHIER_FORCE.unlink(missing_ok=True)  # oubliée (téléphone éteint à l'heure prévue)
         force = None
+    # Réveil ponctuel réglé à distance (GitHub) : "reveil_unique": "2026-12-30T10:00" dans config.json
+    try:
+        unique = datetime.fromisoformat(CONFIG.get("reveil_unique") or "")
+    except ValueError:
+        unique = None
+    if unique and unique > maintenant and not (force and force <= unique):
+        force = unique
     ETAT["forcee"] = bool(force)
     ETAT["prochaine_alarme"] = force or ETAT["calculee"]
     journal("Prochaine alarme :", ETAT["prochaine_alarme"], "(à la main)" if force else "")

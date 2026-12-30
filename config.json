@@ -29,5 +29,6 @@
   "surveillance_fin": "17:30",
   "pc_mac": "18-C0-4D-CA-1C-18",
   "pc_broadcast": "192.168.1.255",
-  "ecoute": "0.0.0.0"
+  "ecoute": "0.0.0.0",
+  "reveil_unique": "2026-12-30T10:00"
 }
